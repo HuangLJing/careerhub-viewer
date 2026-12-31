@@ -16,6 +16,15 @@ function market(){
 el('marketCity').onchange=el('marketRole').onchange=market
 market()
 if(navigator.standalone||window.webkit?.messageHandlers?.reader)el('install').hidden=true
+function refineTranslation(r){
+ if(!r.zh?.title)return
+ if(/^MPhil-PhD in /i.test(r.title)){
+ const subject=r.zh.title.replace(/(?:中的|的)?\s*(?:研究型硕士／博士|MPhil\s*-\s*PhD)\s*$/i,'').trim()
+ if(subject&&subject!==r.zh.title)r.zh.title=subject+'（研究型硕士／博士）'
+ }
+ if(/^PhD student: Programmable optomechanical networks as microscopic machines$/i.test(r.title.trim()))
+ r.zh.title='博士生岗位：将可编程光力学网络用作微型机器'
+}
 function show(records){
 const counts=new Map()
 for(const r of records.rows)if(r.type==='就业')counts.set(r.source,(counts.get(r.source)||0)+1)
@@ -25,6 +34,7 @@ const translated=new Set()
 el('tabs').replaceChildren()
 const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'})
 for(const x of records.rows){
+ refineTranslation(x)
  if(x.due&&x.due<today)x.old=true
  if(x.extra&&records.searchDate&&Date.parse(today)-Date.parse(records.searchDate)>172800000)x.old=true
  if(records.searchDate!==today)x.fresh=false
