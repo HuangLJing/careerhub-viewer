@@ -1,4 +1,4 @@
-const version='xy-reader-6'
+const version='xy-reader-7'
 const url=part=>new URL(part,self.registration.scope).href
 self.oninstall=e=>e.waitUntil((async()=>{
  const c=await caches.open(version)

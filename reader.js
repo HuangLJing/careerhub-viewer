@@ -30,6 +30,7 @@ const counts=new Map()
 for(const r of records.rows)if(r.type==='就业')counts.set(r.source,(counts.get(r.source)||0)+1)
 el('origins').innerText='就业清单 · 含缓存及扩展搜索，非全市场'+String.fromCharCode(10)+Array.from(counts,([k,v])=>k+' '+v+' 条').join('　')+String.fromCharCode(10)+'云端固定来源'+String.fromCharCode(10)+(records.coverage||[]).map(s=>s.kind+' · '+s.name+'　'+(s.ok?s.count+' 条':'未更新')).join(String.fromCharCode(10))
 el('companies').replaceChildren()
+let sourceFilter=''
 const employers=records.employers||[]
 if(!employers.length)el('companies').textContent='暂无企业采集状态，请联网刷新。'
 for(const company of employers){
@@ -37,7 +38,7 @@ for(const company of employers){
  button.textContent=company.name+' · 收录 '+company.count
  button.onclick=()=>{
   const tab=[...el('tabs').children].find(t=>t.textContent==='全部就业')
-  tab.click();el('query').value=company.name;el('channels').open=false;render()
+  tab.click();sourceFilter=company.name;el('query').value=company.name;el('channels').open=false;render()
   el('query').scrollIntoView({block:'center'})
  }
  stat.textContent=[company.state,company.scanned==null?'关键词检索':'列表 '+company.scanned+' 条',company.failed?'详情未读取 '+company.failed+' 条':''].filter(Boolean).join(' · ')
@@ -61,7 +62,7 @@ let tab=records.rows.some(x=>x.fresh&&!x.old)?'匹配':'就业',limit=12
 function render(reset=true){
  if(reset)limit=12
  const q=el('query').value.trim().toLowerCase()
- const rows=records.rows.filter(r=>(tab==='匹配'?r.fit&&!r.old:tab==='全部就业'?r.type==='就业':r.type===tab&&(tab!=='就业'||r.job.ok))&&(!el('place').value||r.region.includes(el('place').value))&&[r.title,r.source,r.region,r.req,r.duties,r.job?.track,...Object.values(r.zh||{})].join(' ').toLowerCase().includes(q))
+ const rows=records.rows.filter(r=>(!sourceFilter||r.source===sourceFilter)&&(tab==='匹配'?r.fit&&!r.old:tab==='全部就业'?r.type==='就业':r.type===tab&&(tab!=='就业'||r.job.ok))&&(!el('place').value||r.region.includes(el('place').value))&&[r.title,r.source,r.region,r.req,r.duties,r.job?.track,...Object.values(r.zh||{})].join(' ').toLowerCase().includes(q))
  rows.sort((a,b)=>Number(!!b.fresh)-Number(!!a.fresh)||Number(a.old)-Number(b.old)||(/广州/.test(b.region)?2:/深圳/.test(b.region)?1:0)-(/广州/.test(a.region)?2:/深圳/.test(a.region)?1:0)||(b.job?.points||0)-(a.job?.points||0)||(b.pub||'').localeCompare(a.pub||''))
  el('total').textContent=rows.length+' 条 · 仅供初筛，余缺和资格请查原文'
  document.querySelector('main').innerHTML=rows.slice(0,limit).map((raw,i)=>{const cn=translated.has(raw),x=cn?{...raw,...raw.zh}:raw;return `<article><small>${esc([x.region,x.source].filter(Boolean).join('　'))}</small><h2>${esc(x.title)}</h2>
@@ -84,9 +85,10 @@ function render(reset=true){
 }
 for(const name of ['就业','匹配','考公考编','申博','考证','导师','职位表','全部就业']){
  const b=document.createElement('button');b.textContent=name;b.className=name===tab?'on':''
- b.onclick=()=>{tab=name;el('tabs').querySelector('.on').className='';b.className='on';el('place').value='';el('query').value='';render()};el('tabs').append(b)
+ b.onclick=()=>{sourceFilter='';tab=name;el('tabs').querySelector('.on').className='';b.className='on';el('place').value='';el('query').value='';render()};el('tabs').append(b)
 }
-el('query').oninput=el('place').onchange=()=>render()
+el('query').oninput=()=>{sourceFilter='';render()}
+el('place').onchange=()=>render()
 render()
 }
 const shell=navigator.serviceWorker?.register('./sw.js').then(()=>navigator.serviceWorker.ready).catch(()=>null)
