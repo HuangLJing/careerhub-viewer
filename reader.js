@@ -2,16 +2,20 @@ const el=id=>document.getElementById(id),esc=v=>String(v||'').replaceAll('&','&a
 function show(records){
 el('tabs').replaceChildren()
 const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'})
-for(const x of records.rows)if(x.due&&x.due<today)x.old=true
-let tab='就业',limit=12
+for(const x of records.rows){
+ if(x.due&&x.due<today)x.old=true
+ if(x.extra&&records.searchDate&&Date.parse(today)-Date.parse(records.searchDate)>172800000)x.old=true
+ if(records.searchDate!==today)x.fresh=false
+}
+let tab=records.rows.some(x=>x.fresh&&!x.old)?'匹配':'就业',limit=12
 function render(reset=true){
  if(reset)limit=12
  const q=el('query').value.trim().toLowerCase()
- const rows=records.rows.filter(r=>(tab==='全部就业'?r.type==='就业':r.type===tab&&(tab!=='就业'||r.job.ok))&&(!el('place').value||r.region.includes(el('place').value))&&[r.title,r.source,r.region,r.req,r.duties,r.job?.track].join(' ').toLowerCase().includes(q))
- rows.sort((a,b)=>Number(a.old)-Number(b.old)||(/广州/.test(b.region)?2:/深圳/.test(b.region)?1:0)-(/广州/.test(a.region)?2:/深圳/.test(a.region)?1:0)||(b.job?.points||0)-(a.job?.points||0)||(b.pub||'').localeCompare(a.pub||''))
+ const rows=records.rows.filter(r=>(tab==='匹配'?r.fit&&!r.old:tab==='全部就业'?r.type==='就业':r.type===tab&&(tab!=='就业'||r.job.ok))&&(!el('place').value||r.region.includes(el('place').value))&&[r.title,r.source,r.region,r.req,r.duties,r.job?.track].join(' ').toLowerCase().includes(q))
+ rows.sort((a,b)=>Number(!!b.fresh)-Number(!!a.fresh)||Number(a.old)-Number(b.old)||(/广州/.test(b.region)?2:/深圳/.test(b.region)?1:0)-(/广州/.test(a.region)?2:/深圳/.test(a.region)?1:0)||(b.job?.points||0)-(a.job?.points||0)||(b.pub||'').localeCompare(a.pub||''))
  el('total').textContent=rows.length+' 条 · 仅供初筛，余缺和资格请查原文'
  document.querySelector('main').innerHTML=rows.slice(0,limit).map((x,i)=>`<article><small>${esc([x.region,x.source].filter(Boolean).join('　'))}</small><h2>${esc(x.title)}</h2>
- <b>${esc([x.old?'历史或缓存':'',x.job?.grade,x.type.includes('就业')?x.salary||'薪资未披露':'',x.due?'截止 '+x.due:x.pub].filter(Boolean).join('　'))}</b>
+ <b>${esc([x.fresh&&!x.old?'新增匹配':x.fit&&!x.old?'匹配':x.extra?'扩展搜索':'',x.old?'历史或缓存':'',x.job?.grade,x.type.includes('就业')?x.salary||'薪资未披露':'',x.due?'截止 '+x.due:x.pub].filter(Boolean).join('　'))}</b>
  <p>${esc(x.duties?.slice(0,110)||x.req?.slice(0,110))}</p>
  ${x.job?`<p>${esc(x.job.why[1])}</p>`:''}
  <details><summary>条件与详情</summary><p>${esc([x.status,x.req,x.duties,x.job?.risk,x.apply].filter(Boolean).join('\n\n')||'请打开原文核对')}</p></details>
@@ -19,7 +23,7 @@ function render(reset=true){
  if(el('more'))el('more').onclick=()=>{limit+=20;render(false)}
  document.querySelectorAll('[data-share]').forEach(b=>b.onclick=()=>{const x=rows[b.dataset.share];const t=document.createElement('textarea');document.body.append(t);t.value=x.title+' '+x.url;t.select();if(document.execCommand('copy'))b.textContent='已复制';else prompt('复制岗位信息',t.value);t.remove()})
 }
-for(const name of ['就业','考公考编','申博','考证','导师','职位表','全部就业']){
+for(const name of ['就业','匹配','考公考编','申博','考证','导师','职位表','全部就业']){
  const b=document.createElement('button');b.textContent=name;b.className=name===tab?'on':''
  b.onclick=()=>{tab=name;el('tabs').querySelector('.on').className='';b.className='on';el('place').value='';el('query').value='';render()};el('tabs').append(b)
 }
@@ -87,11 +91,21 @@ async function load(){
  }
  }
  const cloud=all.find(x=>x.cloud)
+ if(cloud&&cloud!==best){
+ const id=x=>x.url+'|'+x.title
+ const byID=new Map(records.rows.map(x=>[id(x),x]))
+ for(const x of cloud.records.rows){
+ if(!x.fit&&!x.extra)continue
+ if(!byID.has(id(x)))records.rows.push(x)
+ else if(x.fit)Object.assign(byID.get(id(x)),{fit:true,fresh:x.fresh})
+ }
+ }
+ records.searchDate=cloud?.records.searchDate
  const missing=Object.entries(cloud?.records.health||{}).filter(([,n])=>!n).map(([k])=>k)
  const hint=missing.length?' · 云端未更新：'+missing.join('、'):''
  show(records)
  el('gate').hidden=true;el('tools').hidden=false;document.querySelector('section').hidden=false
- el('stamp').textContent=(best.cloud?'云端 ':'Mac ')+records.updated.replace('T',' ')+' 采集 · '+mode+hint
+ el('stamp').textContent=(best.cloud?'云端 ':'Mac ')+records.updated.replace('T',' ')+' 采集 · '+mode+(records.searchDate?' · 扩展搜索 '+records.searchDate:'')+hint
  el('key').value=''
  }catch{status.textContent='无法解锁，请核对密钥、网络和首次同步状态。'}
  finally{busy=false;el('refresh').disabled=false}
