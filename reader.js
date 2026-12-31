@@ -37,9 +37,20 @@ document.addEventListener('visibilitychange',()=>{
 })
 window.onpageshow=e=>{if(e.persisted)lock()}
 el('erase').onclick=async()=>{await caches.delete(cacheName);el('key').value='';el('msg').textContent='已清除离线快照。系统密码请另行管理。'}
-async function decode(bytes){
- const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},secret,bytes.slice(12))
- return new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).json()
+const from64=text=>Uint8Array.from(atob(text),c=>c.charCodeAt(0))
+const decrypt=(key,bytes)=>crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},key,bytes.slice(12))
+async function decode(bytes,cloud){
+ let raw
+ if(cloud){
+ const envelope=JSON.parse(new TextDecoder().decode(bytes))
+ const rsa={name:'RSA-OAEP',hash:'SHA-256'}
+ const privateKey=await crypto.subtle.importKey('pkcs8',await decrypt(secret,from64(envelope.wrapped)),rsa,false,['unwrapKey'])
+ const key=await crypto.subtle.unwrapKey('raw',from64(envelope.box),privateKey,{name:'RSA-OAEP'},'AES-GCM',false,['decrypt'])
+ raw=await decrypt(key,from64(envelope.data))
+ }else raw=await decrypt(secret,bytes)
+ const records=await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).json()
+ if(!records.updated||!records.rows?.length||records.rows.some(x=>!/^https?:\/\//i.test(x.url)))throw Error()
+ return records
 }
 async function load(){
  if(busy)return
@@ -48,26 +59,39 @@ async function load(){
  const status=el('gate').hidden?el('stamp'):el('msg')
  status.textContent='正在读取加密快照…'
  try{
- let cache,records,mode='在线 · 未离线保存',bytes
+ let cache
  try{cache=await caches.open(cacheName)}catch{}
- const c=new AbortController(),timeout=setTimeout(()=>c.abort(),8500)
+ async function read(file,online){
+ const c=new AbortController(),timer=setTimeout(()=>c.abort(),10000)
  try{
- const r=await fetch('./data.bin',{cache:'no-store',signal:c.signal,credentials:'omit'})
- if(!r.ok)throw Error()
- bytes=await r.arrayBuffer()
- records=await decode(bytes)
- }catch{
- const saved=await cache?.match('./data.bin')
- if(!saved)throw Error()
- records=await decode(await saved.arrayBuffer())
- mode='缓存 · 未能获取新版'
- }finally{clearTimeout(timeout)}
- if(bytes&&mode.startsWith('在线')&&cache){
- try{await cache.put('./data.bin',new Response(bytes));if(await Promise.race([shell,new Promise(r=>setTimeout(r,4000))]))mode='已离线保存'}catch{}
+ const r=online?await fetch(file,{cache:'no-store',signal:c.signal,credentials:'omit'}):await cache?.match(file)
+ if(!r?.ok)return
+ const bytes=await r.arrayBuffer(),cloud=file==='./cloud.bin'
+ const records=await decode(bytes,cloud)
+ return {file,records,bytes,cloud,online}
+ }catch{}finally{clearTimeout(timer)}
  }
+ const files=['./cloud.bin','./data.bin']
+ const all=(await Promise.all(files.flatMap(f=>[read(f,true),read(f,false)]))).filter(Boolean)
+ all.sort((a,b)=>b.records.updated.localeCompare(a.records.updated)||b.online-a.online||b.cloud-a.cloud)
+ if(!all.length)throw Error()
+ const best=all[0],records=best.records
+ let mode=best.online?'在线 · 未离线保存':'离线缓存'
+ if(cache){
+ for(const f of files){
+ const latest=all.find(x=>x.file===f)
+ if(latest?.online)try{
+ await cache.put(f,new Response(latest.bytes))
+ if(latest===best&&await Promise.race([shell,new Promise(r=>setTimeout(r,4000))]))mode='已离线保存'
+ }catch{}
+ }
+ }
+ const cloud=all.find(x=>x.cloud)
+ const missing=Object.entries(cloud?.records.health||{}).filter(([,n])=>!n).map(([k])=>k)
+ const hint=missing.length?' · 云端未更新：'+missing.join('、'):''
  show(records)
  el('gate').hidden=true;el('tools').hidden=false;document.querySelector('section').hidden=false
- el('stamp').textContent=records.updated.replace('T',' ')+' 采集 · '+mode
+ el('stamp').textContent=(best.cloud?'云端 ':'Mac ')+records.updated.replace('T',' ')+' 采集 · '+mode+hint
  el('key').value=''
  }catch{status.textContent='无法解锁，请核对密钥、网络和首次同步状态。'}
  finally{busy=false;el('refresh').disabled=false}
