@@ -1,5 +1,27 @@
 const el=id=>document.getElementById(id),esc=v=>String(v||'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const choices=['生物信息','单细胞','AI应用','AI产品经理','智能体','数据工程师','自动化工具','开发者关系','科研数据','公共技术','产品工程师']
+for(const t of choices)el('marketRole').add(new Option(t,t))
+function market(){
+ const gz=el('marketCity').value==='广州',term=encodeURIComponent(el('marketRole').value)
+ const links=[
+ ['BOSS 直聘','https://www.zhipin.com/web/geek/job?city='+(gz?'101280100':'101280600')+'&query='+term],
+ ['猎聘','https://www.liepin.com/zhaopin/?city='+(gz?'050020':'050090')+'&key='+term],
+ ['智联招聘','https://www.zhaopin.com/sou/jl'+(gz?'763':'765')+'/p1?kw='+term],
+ ['前程无忧','https://we.51job.com/pc/search?jobArea='+(gz?'030200':'040000')+'&keyword='+term]]
+ el('marketLinks').replaceChildren()
+ for(const [name,url] of links){
+ const a=document.createElement('a');a.href=url;a.textContent=name+' ↗';a.target='_blank';a.rel='noopener noreferrer';el('marketLinks').append(a)
+ }
+}
+el('marketCity').onchange=el('marketRole').onchange=market
+market()
+if(navigator.standalone||window.webkit?.messageHandlers?.reader)el('install').hidden=true
 function show(records){
+const counts=new Map()
+for(const r of records.rows)if(r.type==='就业')counts.set(r.source,(counts.get(r.source)||0)+1)
+el('origins').innerText='就业清单 · 含缓存及扩展搜索，非全市场'+String.fromCharCode(10)+Array.from(counts,([k,v])=>k+' '+v+' 条').join('　')+String.fromCharCode(10)+'云端固定来源'+String.fromCharCode(10)+(records.coverage||[]).map(s=>s.kind+' · '+s.name+'　'+(s.ok?s.count+' 条':'未更新')).join(String.fromCharCode(10))
+const translated=new Set()
+
 el('tabs').replaceChildren()
 const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Asia/Shanghai'})
 for(const x of records.rows){
@@ -11,15 +33,24 @@ let tab=records.rows.some(x=>x.fresh&&!x.old)?'匹配':'就业',limit=12
 function render(reset=true){
  if(reset)limit=12
  const q=el('query').value.trim().toLowerCase()
- const rows=records.rows.filter(r=>(tab==='匹配'?r.fit&&!r.old:tab==='全部就业'?r.type==='就业':r.type===tab&&(tab!=='就业'||r.job.ok))&&(!el('place').value||r.region.includes(el('place').value))&&[r.title,r.source,r.region,r.req,r.duties,r.job?.track].join(' ').toLowerCase().includes(q))
+ const rows=records.rows.filter(r=>(tab==='匹配'?r.fit&&!r.old:tab==='全部就业'?r.type==='就业':r.type===tab&&(tab!=='就业'||r.job.ok))&&(!el('place').value||r.region.includes(el('place').value))&&[r.title,r.source,r.region,r.req,r.duties,r.job?.track,...Object.values(r.zh||{})].join(' ').toLowerCase().includes(q))
  rows.sort((a,b)=>Number(!!b.fresh)-Number(!!a.fresh)||Number(a.old)-Number(b.old)||(/广州/.test(b.region)?2:/深圳/.test(b.region)?1:0)-(/广州/.test(a.region)?2:/深圳/.test(a.region)?1:0)||(b.job?.points||0)-(a.job?.points||0)||(b.pub||'').localeCompare(a.pub||''))
  el('total').textContent=rows.length+' 条 · 仅供初筛，余缺和资格请查原文'
- document.querySelector('main').innerHTML=rows.slice(0,limit).map((x,i)=>`<article><small>${esc([x.region,x.source].filter(Boolean).join('　'))}</small><h2>${esc(x.title)}</h2>
+ document.querySelector('main').innerHTML=rows.slice(0,limit).map((raw,i)=>{const cn=translated.has(raw),x=cn?{...raw,...raw.zh}:raw;return `<article><small>${esc([x.region,x.source].filter(Boolean).join('　'))}</small><h2>${esc(x.title)}</h2>
+ ${x.zh?`<button class="translate" data-translate="${i}">${cn?'查看英文原文':'译成中文'}</button> ${cn?'<small>机器翻译 · 以原文为准</small>':''}`:''}
  <b>${esc([x.fresh&&!x.old?'新增匹配':x.fit&&!x.old?'匹配':x.extra?'扩展搜索':'',x.old?'历史或缓存':'',x.job?.grade,x.type.includes('就业')?x.salary||'薪资未披露':'',x.due?'截止 '+x.due:x.pub].filter(Boolean).join('　'))}</b>
  <p>${esc(x.duties?.slice(0,110)||x.req?.slice(0,110))}</p>
  ${x.job?`<p>${esc(x.job.why[1])}</p>`:''}
  <details><summary>条件与详情</summary><p>${esc([x.status,x.req,x.duties,x.job?.risk,x.apply].filter(Boolean).join('\n\n')||'请打开原文核对')}</p></details>
- <footer><button data-share="${i}">复制链接</button><a target="_blank" rel="noopener noreferrer" href="${esc(x.url)}">查看原文 ↗</a></footer></article>`).join('')+(limit<rows.length?'<button id="more">加载更多</button>':'')
+ <footer><button data-share="${i}">复制链接</button><a target="_blank" rel="noopener noreferrer" href="${esc(x.url)}">查看原文 ↗</a></footer></article>`}).join('')+(limit<rows.length?'<button id="more">加载更多</button>':'')
+ document.querySelectorAll('[data-translate]').forEach(b=>b.onclick=()=>{
+ const row=rows[b.dataset.translate],old=b.closest('article'),top=old.getBoundingClientRect().top,opened=old.querySelector('details').open
+ if(translated.has(row))translated.delete(row);else translated.add(row)
+ render(false)
+ const next=document.querySelector('[data-translate="'+b.dataset.translate+'"]').closest('article')
+ next.querySelector('details').open=opened
+ window.scrollBy(0,next.getBoundingClientRect().top-top)
+ })
  if(el('more'))el('more').onclick=()=>{limit+=20;render(false)}
  document.querySelectorAll('[data-share]').forEach(b=>b.onclick=()=>{const x=rows[b.dataset.share];const t=document.createElement('textarea');document.body.append(t);t.value=x.title+' '+x.url;t.select();if(document.execCommand('copy'))b.textContent='已复制';else prompt('复制岗位信息',t.value);t.remove()})
 }
@@ -95,11 +126,13 @@ async function load(){
  const id=x=>x.url+'|'+x.title
  const byID=new Map(records.rows.map(x=>[id(x),x]))
  for(const x of cloud.records.rows){
+ if(x.zh&&byID.has(id(x))){const dest=byID.get(id(x));dest.zh=Object.fromEntries(Object.entries(x.zh).filter(([k])=>x[k]===dest[k]));if(!Object.keys(dest.zh).length)delete dest.zh}
  if(!x.fit&&!x.extra)continue
  if(!byID.has(id(x)))records.rows.push(x)
  else if(x.fit)Object.assign(byID.get(id(x)),{fit:true,fresh:x.fresh})
  }
  }
+ records.coverage=cloud?.records.coverage
  records.searchDate=cloud?.records.searchDate
  const missing=Object.entries(cloud?.records.health||{}).filter(([,n])=>!n).map(([k])=>k)
  const hint=missing.length?' · 云端未更新：'+missing.join('、'):''
