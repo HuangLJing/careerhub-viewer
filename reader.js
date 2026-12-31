@@ -29,6 +29,24 @@ function show(records){
 const counts=new Map()
 for(const r of records.rows)if(r.type==='就业')counts.set(r.source,(counts.get(r.source)||0)+1)
 el('origins').innerText='就业清单 · 含缓存及扩展搜索，非全市场'+String.fromCharCode(10)+Array.from(counts,([k,v])=>k+' '+v+' 条').join('　')+String.fromCharCode(10)+'云端固定来源'+String.fromCharCode(10)+(records.coverage||[]).map(s=>s.kind+' · '+s.name+'　'+(s.ok?s.count+' 条':'未更新')).join(String.fromCharCode(10))
+el('companies').replaceChildren()
+const employers=records.employers||[]
+if(!employers.length)el('companies').textContent='暂无企业采集状态，请联网刷新。'
+for(const company of employers){
+ const wrap=document.createElement('div'),button=document.createElement('button'),stat=document.createElement('small'),link=document.createElement('a')
+ button.textContent=company.name+' · 收录 '+company.count
+ button.onclick=()=>{
+  const tab=[...el('tabs').children].find(t=>t.textContent==='全部就业')
+  tab.click();el('query').value=company.name;el('channels').open=false;render()
+  el('query').scrollIntoView({block:'center'})
+ }
+ stat.textContent=[company.state,company.scanned==null?'关键词检索':'列表 '+company.scanned+' 条',company.failed?'详情未读取 '+company.failed+' 条':''].filter(Boolean).join(' · ')
+ wrap.append(button)
+ if(/^https:\/\//.test(company.url)){
+  link.href=company.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='官网 ↗';wrap.append(link)
+ }
+ wrap.append(stat);el('companies').append(wrap)
+}
 const translated=new Set()
 
 el('tabs').replaceChildren()
@@ -142,6 +160,7 @@ async function load(){
  else if(x.fit)Object.assign(byID.get(id(x)),{fit:true,fresh:x.fresh})
  }
  }
+ records.employers=cloud?.records.employers
  records.coverage=cloud?.records.coverage
  records.searchDate=cloud?.records.searchDate
  const missing=Object.entries(cloud?.records.health||{}).filter(([,n])=>!n).map(([k])=>k)
